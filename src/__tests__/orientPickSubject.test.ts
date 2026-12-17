@@ -2,9 +2,10 @@ import type { Poi } from '../types';
 import {
   buildSettlementSubject,
   buildVenueSubject,
-  pickSettlementFocus,
+  pickOrientFocus,
   poiLooksDefunct,
   venueIsSpecific,
+  venueIsVisitDefault,
 } from '../services/orient/pickSubject';
 
 function poi(overrides: Partial<Poi> & Pick<Poi, 'title'>): Poi {
@@ -22,16 +23,48 @@ function poi(overrides: Partial<Poi> & Pick<Poi, 'title'>): Poi {
 }
 
 describe('orient pickSubject', () => {
-  it('defaults to primary settlement', () => {
-    const primary = buildSettlementSubject('Farringdon', 'Farringdon, London', null);
-    const picked = pickSettlementFocus(primary, null, null, null);
-    expect(picked.default.title).toBe('Farringdon');
-    expect(picked.alternates).toHaveLength(0);
+  it('defaults to finest settlement with broader tier chips', () => {
+    const chain = [
+      buildSettlementSubject('Clerkenwell', 'London', null),
+      buildSettlementSubject('Islington', 'London', null),
+      buildSettlementSubject('London', 'London', null),
+    ];
+    const picked = pickOrientFocus({
+      settlementChain: chain,
+      buildingSubject: buildSettlementSubject('Turnmill Building', 'London', null),
+      venue: null,
+      venuePoi: null,
+    });
+    expect(picked.default.title).toBe('Clerkenwell');
+    expect(picked.alternates.map(a => a.title)).toEqual([
+      'Turnmill Building',
+      'Islington',
+      'London',
+    ]);
   });
 
-  it('offers wider settlement before venue chip', () => {
-    const primary = buildSettlementSubject('Farringdon', 'Farringdon, London', null);
-    const wider = buildSettlementSubject('London', 'London, UK', null);
+  it('defaults to museum when inside and offers area chips', () => {
+    const museumPoi = poi({
+      title: 'British Museum',
+      distanceM: 25,
+      summary: 'A public museum of human history.',
+    });
+    expect(venueIsVisitDefault(museumPoi)).toBe(true);
+    const chain = [
+      buildSettlementSubject('Bloomsbury', 'London', null),
+      buildSettlementSubject('London', 'London', null),
+    ];
+    const picked = pickOrientFocus({
+      settlementChain: chain,
+      buildingSubject: null,
+      venue: buildVenueSubject(museumPoi),
+      venuePoi: museumPoi,
+    });
+    expect(picked.default.title).toBe('British Museum');
+    expect(picked.alternates.map(a => a.title)).toEqual(['Bloomsbury', 'London']);
+  });
+
+  it('skips defunct nightclub as useful venue', () => {
     const venuePoi = poi({
       title: 'Trade',
       distanceM: 40,
@@ -39,52 +72,14 @@ describe('orient pickSubject', () => {
     });
     expect(poiLooksDefunct(venuePoi)).toBe(true);
     expect(venueIsSpecific(venuePoi)).toBe(false);
-    const picked = pickSettlementFocus(
-      primary,
-      wider,
-      buildVenueSubject(venuePoi),
-      venuePoi,
-    );
-    expect(picked.default.title).toBe('Farringdon');
-    expect(picked.alternates.map(a => a.title)).toEqual(['London']);
-  });
-
-  it('can add venue chip when still operating and nearby', () => {
-    const primary = buildSettlementSubject('Farringdon', 'Farringdon, London', null);
-    const wider = buildSettlementSubject('London', 'London, UK', null);
-    const venuePoi = poi({
-      title: 'Westminster Abbey',
-      distanceM: 45,
+    const primary = buildSettlementSubject('Clerkenwell', 'London', null);
+    const picked = pickOrientFocus({
+      settlementChain: [primary, buildSettlementSubject('London', 'London', null)],
+      buildingSubject: null,
+      venue: buildVenueSubject(venuePoi),
+      venuePoi: venuePoi,
     });
-    const picked = pickSettlementFocus(
-      primary,
-      wider,
-      buildVenueSubject(venuePoi),
-      venuePoi,
-    );
-    expect(picked.default.title).toBe('Farringdon');
-    expect(picked.alternates.map(a => a.title)).toEqual([
-      'London',
-      'Westminster Abbey',
-    ]);
-  });
-
-  it('rejects generic bench as venue', () => {
-    const venuePoi = poi({
-      title: 'Bench',
-      distanceM: 20,
-      isIndoorVenue: false,
-      summary: 'A bench.',
-      extractLength: 20,
-    });
-    expect(venueIsSpecific(venuePoi)).toBe(false);
-    const primary = buildSettlementSubject('Ilford', 'Ilford', null);
-    const picked = pickSettlementFocus(
-      primary,
-      null,
-      buildVenueSubject(venuePoi),
-      venuePoi,
-    );
-    expect(picked.alternates).toHaveLength(0);
+    expect(picked.default.title).toBe('Clerkenwell');
+    expect(picked.alternates.some(a => a.title === 'Trade')).toBe(false);
   });
 });

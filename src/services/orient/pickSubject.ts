@@ -5,11 +5,17 @@ import type { GeoPoint, Poi } from '../../types';
 import type { OrientResolution, OrientSubject } from './types';
 
 export const VENUE_CHIP_MAX_M = 80;
+export const VENUE_DEFAULT_MAX_M = 40;
+export const MAX_ORIENT_ALTERNATES = 5;
+
 const MIN_KEYWORD_SCORE = 3;
 const MIN_INTERESTINGNESS = 5;
 
 const DEFUNCT_PATTERN =
   /\b(former|formerly|closed|disused|demolished|demolition|ceased|was a|no longer|shut down|defunct|replaced by)\b/i;
+
+const VISIT_DEFAULT_PATTERN =
+  /\b(museum|gallery|church|cathedral|mosque|temple|synagogue|monument|abbey|palace|castle|memorial|exhibition|mausoleum|basilica)\b/i;
 
 function normalizeName(value: string): string {
   return value.trim().toLowerCase();
@@ -30,6 +36,28 @@ export function venueIsSpecific(poi: Poi): boolean {
     interestingness(poi.title, poi.summary, poi.extractLength) >=
       MIN_INTERESTINGNESS
   );
+}
+
+/** Museums and similar: default subject when you are inside, not the borough. */
+export function venueIsVisitDefault(poi: Poi): boolean {
+  if (!venueIsSpecific(poi)) {
+    return false;
+  }
+  const dist = poi.distanceM ?? Infinity;
+  if (dist > VENUE_DEFAULT_MAX_M) {
+    return false;
+  }
+  const text = `${poi.title} ${poi.summary}`;
+  if (VISIT_DEFAULT_PATTERN.test(text)) {
+    return true;
+  }
+  if (
+    poi.isIndoorVenue &&
+    interestingness(poi.title, poi.summary, poi.extractLength) >= 10
+  ) {
+    return true;
+  }
+  return dist <= 22 && poi.isIndoorVenue;
 }
 
 export function filterVenueCandidates(
@@ -92,44 +120,88 @@ export function buildSettlementSubject(
   };
 }
 
-/** Default is always the finest settlement; chips = wider area, then nearby venue. */
+function pushAlternate(
+  alternates: OrientSubject[],
+  subject: OrientSubject | null | undefined,
+  defaultSubject: OrientSubject,
+) {
+  if (!subject?.title.trim()) {
+    return;
+  }
+  if (normalizeName(subject.title) === normalizeName(defaultSubject.title)) {
+    return;
+  }
+  if (
+    alternates.some(a => normalizeName(a.title) === normalizeName(subject.title))
+  ) {
+    return;
+  }
+  alternates.push(subject);
+}
+
+export function pickOrientFocus(input: {
+  settlementChain: OrientSubject[];
+  buildingSubject: OrientSubject | null;
+  venue: OrientSubject | null;
+  venuePoi: Poi | null;
+}): OrientResolution {
+  const { settlementChain, buildingSubject, venue, venuePoi } = input;
+  const finestSettlement = settlementChain[0];
+
+  let defaultSubject: OrientSubject =
+    finestSettlement ??
+    buildingSubject ?? {
+      kind: 'settlement',
+      title: '',
+      summary: '',
+    };
+
+  if (venue && venuePoi && venueIsVisitDefault(venuePoi)) {
+    defaultSubject = venue;
+  }
+
+  const alternates: OrientSubject[] = [];
+
+  if (defaultSubject.kind === 'venue') {
+    pushAlternate(alternates, buildingSubject, defaultSubject);
+    for (const tier of settlementChain) {
+      pushAlternate(alternates, tier, defaultSubject);
+    }
+  } else {
+    pushAlternate(alternates, buildingSubject, defaultSubject);
+    for (const tier of settlementChain.slice(1)) {
+      pushAlternate(alternates, tier, defaultSubject);
+    }
+    if (venue && venuePoi && venueIsSpecific(venuePoi)) {
+      pushAlternate(alternates, venue, defaultSubject);
+    }
+  }
+
+  return {
+    default: defaultSubject,
+    alternates: alternates.slice(0, MAX_ORIENT_ALTERNATES),
+  };
+}
+
+/** @deprecated use pickOrientFocus */
 export function pickSettlementFocus(
   primarySettlement: OrientSubject,
   widerSettlement: OrientSubject | null,
   venue: OrientSubject | null,
   venuePoi: Poi | null,
 ): OrientResolution {
-  const alternates: OrientSubject[] = [];
-
+  const chain = [primarySettlement];
   if (
-    widerSettlement?.title.trim() &&
+    widerSettlement &&
     normalizeName(widerSettlement.title) !==
       normalizeName(primarySettlement.title)
   ) {
-    alternates.push(widerSettlement);
+    chain.push(widerSettlement);
   }
-
-  if (
-    venue &&
-    venuePoi &&
-    venueIsSpecific(venuePoi) &&
-    normalizeName(venue.title) !== normalizeName(primarySettlement.title) &&
-    !alternates.some(a => normalizeName(a.title) === normalizeName(venue.title))
-  ) {
-    alternates.push(venue);
-  }
-
-  return {
-    default: primarySettlement,
-    alternates: alternates.slice(0, 2),
-  };
-}
-
-/** @deprecated use pickSettlementFocus */
-export function pickDefaultAndAlternates(
-  venue: OrientSubject | null,
-  settlement: OrientSubject,
-  venuePoi: Poi | null,
-): OrientResolution {
-  return pickSettlementFocus(settlement, null, venue, venuePoi);
+  return pickOrientFocus({
+    settlementChain: chain,
+    buildingSubject: null,
+    venue,
+    venuePoi,
+  });
 }

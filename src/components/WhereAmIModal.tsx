@@ -1,4 +1,12 @@
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useI18n } from '../hooks/useI18n';
 import type { OrientResult, OrientSubject } from '../services/orient/types';
 import { colors, radius, space, type } from '../theme';
@@ -34,7 +42,7 @@ export function WhereAmIModal({
       <View style={styles.backdrop}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={t('sectionHelpClose')}
+          accessibilityLabel={t('cancel')}
           style={StyleSheet.absoluteFill}
           onPress={onClose}
         />
@@ -61,7 +69,13 @@ export function WhereAmIModal({
                 <Text style={styles.hint}>{result.message}</Text>
               ) : null}
               {alternates.length > 0 ? (
-                <View style={styles.chips}>
+                <>
+                  <Text style={styles.chipHint}>{t('orientAlsoAbout')}</Text>
+                  <ScrollView
+                    style={styles.chipScroll}
+                    contentContainerStyle={styles.chips}
+                    keyboardShouldPersistTaps="handled"
+                    nestedScrollEnabled>
                   {alternates.map(alt => (
                     <Pressable
                       key={`${alt.kind}:${alt.title}`}
@@ -76,14 +90,15 @@ export function WhereAmIModal({
                       <Text style={styles.chipText}>{alt.title}</Text>
                     </Pressable>
                   ))}
-                </View>
+                  </ScrollView>
+                </>
               ) : null}
               <View style={styles.actions}>
                 <Pressable
                   accessibilityRole="button"
                   style={styles.closeBtn}
                   onPress={onClose}>
-                  <Text style={styles.closeText}>{t('sectionHelpClose')}</Text>
+                  <Text style={styles.closeText}>{t('cancel')}</Text>
                 </Pressable>
                 <Pressable
                   accessibilityRole="button"
@@ -143,11 +158,19 @@ const styles = StyleSheet.create({
     color: colors.dim,
     textAlign: 'center',
   },
+  chipHint: {
+    ...type.caption,
+    color: colors.dim,
+    marginBottom: space.xs,
+  },
+  chipScroll: {
+    maxHeight: 120,
+    marginBottom: space.md,
+  },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: space.sm,
-    marginBottom: space.md,
   },
   chip: {
     borderRadius: radius.pill,

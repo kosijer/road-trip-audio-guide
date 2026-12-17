@@ -83,6 +83,7 @@ export type StringKey =
   | 'menuSettings'
   | 'orientBusy'
   | 'orientGotIt'
+  | 'orientAlsoAbout'
   | 'whereAmILink'
   | 'menuChangePassword'
   | 'menuLogout'

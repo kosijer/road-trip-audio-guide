@@ -90,6 +90,7 @@ export const sr: Record<StringKey, string> = {
   menuSettings: 'Podešavanja',
   orientBusy: 'Utvrđujem gde si…',
   orientGotIt: 'Razumem',
+  orientAlsoAbout: 'Takođe o…',
   whereAmILink: 'Gde sam?',
   menuChangePassword: 'Promena lozinke',
   menuLogout: 'Odjava',

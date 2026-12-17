@@ -90,6 +90,7 @@ export const en: Record<StringKey, string> = {
   menuSettings: 'Settings',
   orientBusy: 'Figuring out where you are…',
   orientGotIt: 'Got it',
+  orientAlsoAbout: 'Also about…',
   whereAmILink: 'Where am I?',
   menuChangePassword: 'Change password',
   menuLogout: 'Log out',
