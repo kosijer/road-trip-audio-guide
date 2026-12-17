@@ -29,9 +29,11 @@ function flag(value: string | undefined): boolean {
   return normalized === '1' || normalized === 'true' || normalized === 'yes';
 }
 
-function narrationBackend(): 'local' | 'slingshot' {
-  const value = (NARRATION_BACKEND || 'local').trim().toLowerCase();
-  return value === 'slingshot' ? 'slingshot' : 'local';
+export type NarrationBackend = 'local' | 'slingshot';
+
+function narrationBackendFromEnv(value: string | undefined): NarrationBackend {
+  const normalized = (value || 'local').trim().toLowerCase();
+  return normalized === 'slingshot' ? 'slingshot' : 'local';
 }
 
 export const config = {
@@ -39,7 +41,8 @@ export const config = {
   geminiApiKey: GEMINI_API_KEY || '',
   geminiModel: (GEMINI_MODEL || 'gemini-flash-lite-latest').trim(),
   googleMapsApiKey: GOOGLE_MAPS_API_KEY || '',
-  narrationBackend: narrationBackend(),
+  /** Build-time default; Settings can override via AsyncStorage. */
+  narrationBackend: narrationBackendFromEnv(NARRATION_BACKEND),
   slingshotPat: (SLINGSHOT_PAT || '').trim(),
   slingshotBaseUrl: (
     SLINGSHOT_BASE_URL || 'https://sapientaiproducts.com/save/api/v1'

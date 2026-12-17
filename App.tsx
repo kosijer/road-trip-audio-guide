@@ -17,6 +17,7 @@ import { BottomTabs, type MainTab } from './src/components/BottomTabs';
 import { PlaybackOverlay } from './src/components/PlaybackOverlay';
 import { StatusToast } from './src/components/StatusToast';
 import { WeatherModal } from './src/components/WeatherModal';
+import { WhereAmIModal } from './src/components/WhereAmIModal';
 import { useI18n } from './src/hooks/useI18n';
 import { hydrateI18n } from './src/i18n';
 import { AroundScreen } from './src/screens/AroundScreen';
@@ -42,10 +43,14 @@ import {
   resetSessionOnLaunch,
   setStatus as persistStatus,
 } from './src/services/store';
+import type { OrientResult, OrientSubject } from './src/services/orient/types';
 import {
+  confirmOrientVisit,
   endTrip,
   narrateNext,
+  orientForSubject,
   STATUS_EVENT,
+  whereAmINow,
 } from './src/services/tripEngine';
 import {
   applyNarrationLanguage,
@@ -96,6 +101,9 @@ function AppScreen() {
   const [ready, setReady] = useState(false);
   const [weather, setWeather] = useState<WeatherSnapshot | null>(null);
   const [weatherOpen, setWeatherOpen] = useState(false);
+  const [whereAmIOpen, setWhereAmIOpen] = useState(false);
+  const [orientBusy, setOrientBusy] = useState(false);
+  const [orientResult, setOrientResult] = useState<OrientResult | null>(null);
   const appStateRef = useRef<AppStateStatus>(
     (AppState.currentState as AppStateStatus | null) ?? 'active',
   );
@@ -320,6 +328,50 @@ function AppScreen() {
     }
   }, []);
 
+  const runWhereAmI = useCallback(async () => {
+    setWhereAmIOpen(true);
+    setOrientBusy(true);
+    setOrientResult(null);
+    try {
+      setOrientResult(await whereAmINow());
+    } finally {
+      setOrientBusy(false);
+    }
+  }, []);
+
+  const onOrientChip = useCallback(
+    async (subject: OrientSubject) => {
+      if (!orientResult || orientBusy) {
+        return;
+      }
+      const pool = [
+        orientResult.resolution.default,
+        ...orientResult.resolution.alternates,
+      ];
+      const alternates = pool.filter(
+        s =>
+          s.kind !== subject.kind ||
+          s.title.trim().toLowerCase() !== subject.title.trim().toLowerCase(),
+      );
+      setOrientBusy(true);
+      try {
+        setOrientResult(
+          await orientForSubject(
+            subject,
+            {
+              default: subject,
+              alternates,
+            },
+            orientResult.location,
+          ),
+        );
+      } finally {
+        setOrientBusy(false);
+      }
+    },
+    [orientBusy, orientResult],
+  );
+
   const onMenuAction = useCallback(
     (action: AccountMenuAction) => {
       setMenuOpen(false);
@@ -335,6 +387,14 @@ function AppScreen() {
     },
     [t],
   );
+
+  const onOrientConfirm = useCallback(async () => {
+    if (!orientResult) {
+      return;
+    }
+    const saved = await confirmOrientVisit(orientResult);
+    setOrientResult(saved);
+  }, [orientResult]);
 
   const overlayOpen = overlay !== 'none';
   const overlayTitle =
@@ -374,6 +434,18 @@ function AppScreen() {
         weather={weather}
         onClose={() => setWeatherOpen(false)}
       />
+      <WhereAmIModal
+        visible={whereAmIOpen}
+        busy={orientBusy}
+        result={orientResult}
+        onClose={() => setWhereAmIOpen(false)}
+        onConfirm={() => {
+          void onOrientConfirm();
+        }}
+        onSelectSubject={subject => {
+          void onOrientChip(subject);
+        }}
+      />
       <View style={{ flex: 1 }}>
         {overlay === 'settings' ? (
           <SettingsScreen
@@ -390,9 +462,11 @@ function AppScreen() {
             status={status}
             setStatus={setStatus}
             speaking={speaking}
-            busy={busy}
+            busy={busy || orientBusy}
             setBusy={setBusy}
             onNext={onNext}
+            onWhereAmI={runWhereAmI}
+            whereAmIBusy={orientBusy}
           />
         ) : null}
         {!overlayOpen && tab === 'drive' ? (
@@ -423,7 +497,7 @@ function AppScreen() {
           <PlaybackOverlay
             visible={speaking}
             speaking={speaking}
-            busy={busy}
+            busy={busy || orientBusy}
             bottomOffset={0}
             onStop={onStopSpeech}
             onNext={onNext}

@@ -10,6 +10,7 @@ import {
   getLlmCalls,
   getNarratedIds,
   getNarration,
+  getNarrationBackend,
   getSpeedThresholdKmh,
   getStatus,
   incrementLlmCalls,
@@ -28,6 +29,13 @@ import {
   setDriveSimActive,
 } from './location';
 import { generateNarration } from './narration';
+import { generateOrientNarration } from './narration/orient';
+import {
+  resolveOrientSubjects,
+  type OrientResolution,
+  type OrientResult,
+  type OrientSubject,
+} from './orient';
 import { rankPois } from './poi/discover';
 import { selectPoisForNarration } from './poi/rankWithDecision';
 import { discoverForNarration } from './prefetch';
@@ -311,6 +319,131 @@ export async function walkingNow(): Promise<TripStatus> {
   return setStatus({});
 }
 
+async function deliverOrient(
+  subject: OrientSubject,
+  resolution: OrientResolution,
+  location?: LocationSample,
+): Promise<OrientResult> {
+  const calls = await getLlmCalls();
+  if (calls >= config.maxLlmCallsPerTrip) {
+    return {
+      resolution,
+      narration: '',
+      message: t('llmCap'),
+      location,
+      historySaved: false,
+    };
+  }
+  let narration: string;
+  try {
+    narration = await generateOrientNarration(subject);
+    await incrementLlmCalls();
+  } catch (error) {
+    console.warn('orient failed', error);
+    return {
+      resolution,
+      narration: '',
+      message: t('llmFailed'),
+      location,
+      historySaved: false,
+    };
+  }
+  const spoken = await speak(narration);
+  return {
+    resolution: { default: subject, alternates: resolution.alternates },
+    narration,
+    message: spoken ? subject.title : t('ttsMissing'),
+    location,
+    historySaved: false,
+  };
+}
+
+export async function confirmOrientVisit(
+  result: OrientResult,
+): Promise<OrientResult> {
+  if (result.historySaved || !result.location || !result.narration.trim()) {
+    return result;
+  }
+  const subject = result.resolution.default;
+  const slug = subject.title.trim().toLowerCase().replace(/\s+/g, '_');
+  const poiId = subject.poi?.id ?? `orient:${subject.kind}:${slug}`;
+  await recordVisit({
+    poiId,
+    title: subject.title,
+    summary: subject.summary || subject.formattedAddress,
+    source: subject.poi?.source ?? 'wikipedia',
+    latitude: result.location.latitude,
+    longitude: result.location.longitude,
+    mode: 'walking',
+    narrationExcerpt: result.narration.slice(0, 280),
+    category:
+      subject.kind === 'settlement'
+        ? 'orient_settlement'
+        : subject.poi?.category,
+  });
+  return { ...result, historySaved: true };
+}
+
+export async function whereAmINow(): Promise<OrientResult> {
+  await stopSpeaking();
+  const allowed = await requestLocationPermission();
+  if (!allowed) {
+    return {
+      resolution: {
+        default: { kind: 'settlement', title: '', summary: '' },
+        alternates: [],
+      },
+      narration: '',
+      message: t('permissionNeeded'),
+    };
+  }
+  let location: LocationSample;
+  try {
+    location = await getCurrentLocation();
+  } catch (error) {
+    console.warn('location failed', error);
+    return {
+      resolution: {
+        default: { kind: 'settlement', title: '', summary: '' },
+        alternates: [],
+      },
+      narration: '',
+      message: t('locationFailed'),
+    };
+  }
+  await patch({ lastLocation: location, message: t('orientBusy') });
+
+  let resolution: OrientResolution;
+  try {
+    resolution = await resolveOrientSubjects(location);
+  } catch (error) {
+    console.warn('orient resolve failed', error);
+    return {
+      resolution: {
+        default: { kind: 'settlement', title: '', summary: '' },
+        alternates: [],
+      },
+      narration: '',
+      message: `${t('offlineSkip')} (${String(error).slice(0, 80)})`,
+    };
+  }
+
+  const result = await deliverOrient(resolution.default, resolution, location);
+  await patch({ message: result.message });
+  return result;
+}
+
+export async function orientForSubject(
+  subject: OrientSubject,
+  resolution: OrientResolution,
+  location?: LocationSample,
+): Promise<OrientResult> {
+  await stopSpeaking();
+  const result = await deliverOrient(subject, resolution, location);
+  await patch({ message: result.message });
+  return result;
+}
+
 export async function narrateNext(): Promise<TripStatus> {
   await stopSpeaking();
   const allowed = await requestLocationPermission();
@@ -450,9 +583,10 @@ async function narrateOnce(
   mode: 'driving' | 'walking',
   opts?: { skipHeard?: boolean; forceLocal?: boolean },
 ): Promise<void> {
+  const narrationBackend = await getNarrationBackend();
   if (
     mode === 'walking' &&
-    config.narrationBackend === 'slingshot' &&
+    narrationBackend === 'slingshot' &&
     !opts?.forceLocal
   ) {
     await narrateViaSlingshot(location);

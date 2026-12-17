@@ -166,6 +166,30 @@ async function callGemini(model: string, prompt: string): Promise<string> {
   return text;
 }
 
+export async function generateOrientWithGemini(prompt: string): Promise<string> {
+  if (!config.geminiApiKey) {
+    throw new Error('missing_gemini_key');
+  }
+  const models = modelCandidates();
+  let lastError: unknown;
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        return await callGemini(model, prompt);
+      } catch (error) {
+        lastError = error;
+        if (!isRetryable(error) || attempt === 1) {
+          break;
+        }
+        await sleep(800 * (attempt + 1));
+      }
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(String(lastError || 'gemini_failed'));
+}
+
 export const geminiProvider: LlmProvider = {
   async generateNarration({ pois, mode, extras, language, mood }) {
     if (!config.geminiApiKey) {

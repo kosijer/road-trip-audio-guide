@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { MoodRadios } from '../components/MoodRadios';
 import { NearbyMap } from '../components/NearbyMap';
 import { PlaceAccordionList } from '../components/PlaceAccordionList';
@@ -28,6 +28,8 @@ type Props = {
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onNext: () => void;
+  onWhereAmI: () => void;
+  whereAmIBusy: boolean;
 };
 
 function formatDistanceM(distanceM: number): string {
@@ -43,6 +45,8 @@ export function AroundScreen({
   busy,
   setBusy,
   onNext,
+  onWhereAmI,
+  whereAmIBusy,
 }: Props) {
   const { t } = useI18n();
   const [mapCenter, setMapCenter] = useState<GeoPoint | null>(
@@ -194,7 +198,9 @@ export function AroundScreen({
   }, [hasAroundResult, more, showStory, status.lastPoiMarkers]);
 
   return (
+    <View style={styles.screen}>
     <ScrollView
+      style={styles.scroll}
       contentContainerStyle={[
         sharedStyles.content,
         (speaking || busy || moreBusy) && sharedStyles.contentWithOverlay,
@@ -266,5 +272,56 @@ export function AroundScreen({
         <PlaceAccordionList items={moreItems} />
       ) : null}
     </ScrollView>
+    <View style={styles.whereAmIFooter}>
+      <Pressable
+        accessibilityRole="button"
+        hitSlop={8}
+        disabled={busy || moreBusy || locating || whereAmIBusy}
+        style={({ pressed }) => [
+          styles.whereAmILink,
+          pressed && styles.whereAmILinkPressed,
+          (busy || moreBusy || locating || whereAmIBusy) &&
+            sharedStyles.disabled,
+        ]}
+        onPress={onWhereAmI}>
+        <Text style={styles.whereAmILinkText}>
+          {whereAmIBusy ? t('orientBusy') : t('whereAmILink')}
+        </Text>
+      </Pressable>
+    </View>
+    </View>
   );
 }
+
+const styles = StyleSheet.create({
+  screen: {
+    flex: 1,
+  },
+  scroll: {
+    flex: 1,
+  },
+  whereAmIFooter: {
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borderSoft,
+    backgroundColor: colors.bg,
+  },
+  whereAmILink: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  whereAmILinkPressed: {
+    opacity: 0.75,
+  },
+  whereAmILinkText: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    color: colors.accent,
+    textAlign: 'center',
+  },
+});

@@ -16,6 +16,7 @@ import {
   setSimulateMotion,
   type FakeLocationId,
 } from '../services/location';
+import type { NarrationBackend } from '../config';
 import {
   SPEED_THRESHOLD_DEFAULT_KMH,
   SPEED_THRESHOLD_MAX_KMH,
@@ -24,7 +25,9 @@ import {
   SPEECH_RATE_MAX,
   SPEECH_RATE_MIN,
   SPEECH_RATE_STEP,
+  getNarrationBackend,
   getSpeedThresholdKmh,
+  saveNarrationBackend,
   saveNarrationLanguage,
   saveSpeedThresholdKmh,
   saveUiLanguage,
@@ -60,10 +63,13 @@ export function SettingsScreen({
   const [speedThreshold, setSpeedThreshold] = useState(
     SPEED_THRESHOLD_DEFAULT_KMH,
   );
+  const [narrationBackend, setNarrationBackend] =
+    useState<NarrationBackend>('local');
   const [simMotion, setSimMotion] = useState(isSimulateMotion());
 
   useEffect(() => {
     void getSpeedThresholdKmh().then(setSpeedThreshold);
+    void getNarrationBackend().then(setNarrationBackend);
   }, []);
 
   useEffect(() => {
@@ -85,6 +91,22 @@ export function SettingsScreen({
       { value: 'sr' as const, label: t('languageSerbian') },
     ],
     [t],
+  );
+
+  const narrationBackendOptions = useMemo(
+    () => [
+      { value: 'local' as const, label: t('narrationBackendLocal') },
+      { value: 'slingshot' as const, label: t('narrationBackendSlingshot') },
+    ],
+    [t],
+  );
+
+  const narrationBackendLabel = useMemo(
+    () =>
+      narrationBackend === 'slingshot'
+        ? t('narrationBackendSlingshot')
+        : t('narrationBackendLocal'),
+    [narrationBackend, t],
   );
 
   const debugOptions = useMemo(
@@ -145,6 +167,10 @@ export function SettingsScreen({
 
   const onSpeedThreshold = useCallback(async (kmh: number) => {
     setSpeedThreshold(await saveSpeedThresholdKmh(kmh));
+  }, []);
+
+  const onNarrationBackend = useCallback(async (backend: NarrationBackend) => {
+    setNarrationBackend(await saveNarrationBackend(backend));
   }, []);
 
   const onDebugChange = useCallback(
@@ -210,6 +236,18 @@ export function SettingsScreen({
           />
         </View>
       ) : null}
+
+      <View style={sharedStyles.sectionCard}>
+        <SelectField
+          label={t('narrationBackend')}
+          value={narrationBackend}
+          options={narrationBackendOptions}
+          onChange={backend => {
+            void onNarrationBackend(backend);
+          }}
+        />
+        <Text style={sharedStyles.hint}>{t('narrationBackendHint')}</Text>
+      </View>
 
       <View style={sharedStyles.sectionCard}>
         <Text style={sharedStyles.sectionCardTitle}>{t('speechRate')}</Text>
@@ -293,6 +331,11 @@ export function SettingsScreen({
         <StatusRow label={t('statusLocation')} value={locDisplay} />
         <View style={sharedStyles.divider} />
         <StatusRow label={t('statusLlm')} value={`${status.llmCalls}`} />
+        <View style={sharedStyles.divider} />
+        <StatusRow
+          label={t('statusNarrationBackend')}
+          value={narrationBackendLabel}
+        />
         <View style={sharedStyles.divider} />
         <StatusRow
           label={t('statusPrefetch')}

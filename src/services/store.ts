@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { config } from '../config';
+import { config, type NarrationBackend } from '../config';
 import { cellId, haversineM } from '../geo';
 import type { AppLanguage } from '../i18n/types';
 import type {
@@ -91,6 +91,7 @@ const KEY = {
   prefetchSampleTarget: 'rtag:prefetchSampleTarget',
   speedThresholdKmh: 'rtag:speedThresholdKmh',
   speechMuted: 'rtag:speechMuted',
+  narrationBackend: 'rtag:narrationBackend',
 };
 
 export const PREFETCH_PLACE_DEFAULT: PrefetchPlaceTarget = 12;
@@ -340,6 +341,26 @@ export async function saveSpeedThresholdKmh(kmh: number): Promise<number> {
   const next = clampSpeedThresholdKmh(kmh);
   await AsyncStorage.setItem(KEY.speedThresholdKmh, String(next));
   return next;
+}
+
+function parseNarrationBackend(raw: string | null): NarrationBackend | null {
+  if (raw === 'local' || raw === 'slingshot') {
+    return raw;
+  }
+  return null;
+}
+
+/** Around / walking narration path (Drive is always local Gemini). */
+export async function getNarrationBackend(): Promise<NarrationBackend> {
+  const raw = await AsyncStorage.getItem(KEY.narrationBackend);
+  return parseNarrationBackend(raw) ?? config.narrationBackend;
+}
+
+export async function saveNarrationBackend(
+  backend: NarrationBackend,
+): Promise<NarrationBackend> {
+  await AsyncStorage.setItem(KEY.narrationBackend, backend);
+  return backend;
 }
 
 export async function saveSpeechRate(rate: number): Promise<number> {
